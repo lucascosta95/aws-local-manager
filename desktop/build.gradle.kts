@@ -103,6 +103,13 @@ kotlin {
                 implementation(libs.kotlinx.coroutines)
                 implementation(libs.kotlinx.serialization)
                 implementation(libs.lettuce.core)
+                implementation(libs.glue.schema.registry.serde)
+                implementation(libs.protobuf.java.util)
+            }
+        }
+        val desktopTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
             }
         }
     }

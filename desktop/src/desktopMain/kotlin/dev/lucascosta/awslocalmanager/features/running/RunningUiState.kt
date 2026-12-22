@@ -29,4 +29,5 @@ data class RunningUiState(
     val hasPayloadsFile: Boolean = false,
     val showPayloadsDialog: Boolean = false,
     val filteredPayloads: List<SavedPayload> = emptyList(),
+    val kafkaPublish: KafkaPublishState = KafkaPublishState(),
 )

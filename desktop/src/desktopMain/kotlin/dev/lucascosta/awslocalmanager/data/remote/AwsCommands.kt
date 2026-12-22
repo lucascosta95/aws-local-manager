@@ -224,6 +224,9 @@ object MskCommands {
 }
 
 object KafkaBrokerCommands {
+    private const val REGISTER_SCHEMA_SCRIPT =
+        "tmp=\$(mktemp) && trap 'rm -f \"\$tmp\"' EXIT && cat > \"\$tmp\" && rpk registry schema create \"\$1\" --schema \"\$tmp\" --type \"\$2\""
+
     fun deleteTopic(
         container: String,
         topic: String,
@@ -233,6 +236,12 @@ object KafkaBrokerCommands {
         container: String,
         arguments: List<String>,
     ): List<String> = listOf("docker", "exec", "-i", container, "rpk") + arguments
+
+    fun registerSchema(
+        container: String,
+        subject: String,
+        schemaType: String,
+    ): List<String> = listOf("docker", "exec", "-i", container, "sh", "-c", REGISTER_SCHEMA_SCRIPT, "--", subject, schemaType.lowercase())
 }
 
 object GlueSchemaRegistryCommands {

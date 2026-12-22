@@ -14,8 +14,10 @@ import dev.lucascosta.awslocalmanager.data.remote.AwsSnsClient
 import dev.lucascosta.awslocalmanager.data.remote.AwsSqsClient
 import dev.lucascosta.awslocalmanager.data.remote.AwsStepFunctionsClient
 import dev.lucascosta.awslocalmanager.data.remote.KafkaBrokerClient
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
+import dev.lucascosta.awslocalmanager.data.remote.KafkaProducePayload
+import dev.lucascosta.awslocalmanager.data.remote.KafkaProduceRequest
+import dev.lucascosta.awslocalmanager.data.remote.KafkaPublishEncoding
+import dev.lucascosta.awslocalmanager.domain.GlueSchemaPayloadEncoder
 
 class MessageRepository(
     private val snsClient: AwsSnsClient,
@@ -60,30 +62,60 @@ class MessageRepository(
                 }
 
             MskTopicResource ->
-                produceToTopic(resource, message).map { position ->
-                    PublishResult(success = true, messageId = position)
-                }.recoverCatching { e ->
-                    PublishResult(success = false, error = e.message)
-                }
+                publishKafka(resource, KafkaPublishEncoding.Plain, message)
 
             else -> null
         }
 
+    suspend fun publishKafka(
+        qualifiedTopic: String,
+        encoding: KafkaPublishEncoding,
+        message: String,
+        key: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): Result<PublishResult> =
+        produceToTopic(qualifiedTopic, encoding, message, key, headers).map { position ->
+            PublishResult(success = true, messageId = position)
+        }.recoverCatching { e ->
+            PublishResult(success = false, error = e.message)
+        }
+
     private suspend fun produceToTopic(
         qualifiedTopic: String,
+        encoding: KafkaPublishEncoding,
         message: String,
+        key: String?,
+        headers: Map<String, String>,
     ): Result<String> {
         val cluster = MskTopicResource.clusterOf(qualifiedTopic)
+        val topic = MskTopicResource.topicOf(qualifiedTopic)
         val container =
             kafkaBrokerClient.findBrokerContainer(cluster)
                 ?: return Result.failure(IllegalStateException("No broker container found for cluster $cluster"))
-        return kafkaBrokerClient.produce(container, MskTopicResource.topicOf(qualifiedTopic), toSingleLine(message))
-    }
+        val payload =
+            when (encoding) {
+                KafkaPublishEncoding.Plain -> KafkaProducePayload.PlainText(message)
+                is KafkaPublishEncoding.Confluent ->
+                    KafkaProducePayload.ConfluentSchema(
+                        schemaId = encoding.schemaId,
+                        schemaType = encoding.messageType,
+                        jsonValue = message,
+                    )
 
-    // rpk splits its input into one record per line, so a pretty-printed payload must be collapsed first.
-    private fun toSingleLine(message: String): String =
-        runCatching { Json.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(message)) }
-            .getOrElse { message.lines().joinToString(" ") }
+                is KafkaPublishEncoding.Glue -> {
+                    val encoded =
+                        GlueSchemaPayloadEncoder.encode(
+                            schemaDefinition = encoding.schemaDefinition,
+                            schemaVersionId = encoding.schemaVersionId,
+                            dataFormat = encoding.dataFormat,
+                            jsonPayload = message,
+                            protobufMessageType = encoding.messageType,
+                        ).getOrElse { return Result.failure(it) }
+                    KafkaProducePayload.RawBinary(encoded)
+                }
+            }
+        return kafkaBrokerClient.produce(container, KafkaProduceRequest(topic, payload, key, headers))
+    }
 
     suspend fun uploadS3(
         bucket: String,

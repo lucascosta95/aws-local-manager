@@ -22,7 +22,20 @@ data class GlueSchemaVersionInfo(
     val createdTime: String,
 )
 
+data class GlueLatestSchemaVersion(
+    val registry: String,
+    val name: String,
+    val dataFormat: String,
+    val versionNumber: Long,
+    val versionId: String,
+    val definition: String,
+)
+
 class AwsGlueSchemaRegistryClient(private val endpointUrl: String) {
+    private companion object {
+        const val ALREADY_EXISTS = "AlreadyExistsException"
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun listRegistries(): Result<List<String>> =
@@ -75,6 +88,42 @@ class AwsGlueSchemaRegistryClient(private val endpointUrl: String) {
         runGlue(listOf("get-schema-version", "--schema-version-id", versionId)).mapCatching { stdout ->
             val dto = json.decodeFromString<SchemaVersionReferenceDto>(stdout)
             "${dto.schemaArn.substringAfter(":schema/")} v${dto.versionNumber}"
+        }
+
+    suspend fun getLatestSchemaVersion(
+        registry: String,
+        schema: String,
+    ): Result<GlueLatestSchemaVersion> =
+        runCatching {
+            val info = getSchema(registry, schema).getOrThrow()
+            val versions = listSchemaVersions(registry, schema).getOrThrow()
+            val latest =
+                versions.firstOrNull { it.versionNumber == info.latestVersion }
+                    ?: versions.firstOrNull()
+                    ?: error("Schema $registry/$schema has no registered versions")
+            val definition = getSchemaDefinition(registry, schema, latest.versionNumber).getOrThrow()
+            GlueLatestSchemaVersion(
+                registry = registry,
+                name = schema,
+                dataFormat = info.dataFormat,
+                versionNumber = latest.versionNumber,
+                versionId = latest.versionId,
+                definition = definition,
+            )
+        }
+
+    suspend fun createRegistryIfMissing(name: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val result =
+                    ProcessRunner.run(
+                        command = GlueSchemaRegistryCommands.createRegistry(name),
+                        config = ProcessConfig(envVars = ProcessRunner.awsEnvVars(endpointUrl)),
+                    ).getOrThrow()
+                if (result.exitCode != 0 && ALREADY_EXISTS !in result.stderr) {
+                    error(result.stderr.ifBlank { "glue create-registry failed (exit ${result.exitCode})" })
+                }
+            }
         }
 
     private suspend fun runGlue(arguments: List<String>): Result<String> =
