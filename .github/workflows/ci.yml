@@ -44,6 +44,8 @@ jobs:
 
       - run: chmod +x gradlew
 
+      - run: ./gradlew :desktop:desktopTest
+
       - run: ./gradlew :desktop:assemble
 
   secret-scan:
