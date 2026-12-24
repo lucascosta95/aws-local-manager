@@ -124,7 +124,7 @@ internal fun PublishPanel(
                     }
                 } else {
                     if (target.type == MskTopicResource) {
-                        KafkaPublishOptions(
+                        KafkaPublishCompactBar(
                             state = state.kafkaPublish,
                             onAction = viewModel::onKafkaAction,
                         )

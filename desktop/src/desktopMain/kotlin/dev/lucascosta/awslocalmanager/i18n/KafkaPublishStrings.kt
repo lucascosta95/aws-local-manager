@@ -13,6 +13,12 @@ fun kafkaPublishStringsForLanguage(tag: String): KafkaPublishStrings =
 
 data class KafkaPublishStrings(
     val formatLabel: String,
+    val schemaBarPrefix: String,
+    val schemaSelectPrompt: String,
+    val schemaDialogTitle: String,
+    val keyHeadersDialogTitle: String,
+    val dialogDone: String,
+    val plainModeDescription: String,
     val modePlain: String,
     val modeConfluent: String,
     val modeGlue: String,
@@ -55,6 +61,12 @@ data class KafkaPublishStrings(
 val KafkaPublishStringsEnUs =
     KafkaPublishStrings(
         formatLabel = "Serialization",
+        schemaBarPrefix = "Schema",
+        schemaSelectPrompt = "Select a schema",
+        schemaDialogTitle = "Configure Schema Registry",
+        keyHeadersDialogTitle = "Message Key & Headers",
+        dialogDone = "Done",
+        plainModeDescription = "The message will be sent as plain JSON/text without Schema Registry serialization.",
         modePlain = "Plain JSON",
         modeConfluent = "Confluent Registry",
         modeGlue = "AWS Glue Registry",
@@ -97,6 +109,12 @@ val KafkaPublishStringsEnUs =
 val KafkaPublishStringsPtBr =
     KafkaPublishStrings(
         formatLabel = "Serialização",
+        schemaBarPrefix = "Schema",
+        schemaSelectPrompt = "Selecione um schema",
+        schemaDialogTitle = "Configurar Schema Registry",
+        keyHeadersDialogTitle = "Key & Headers da Mensagem",
+        dialogDone = "Concluir",
+        plainModeDescription = "A mensagem será enviada como JSON/texto puro, sem serialização via Schema Registry.",
         modePlain = "JSON Puro",
         modeConfluent = "Confluent Registry",
         modeGlue = "AWS Glue Registry",

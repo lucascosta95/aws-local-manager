@@ -53,6 +53,8 @@ import dev.lucascosta.awslocalmanager.data.model.aws.resourceId
 import dev.lucascosta.awslocalmanager.features.running.components.DownConfirmationDialog
 import dev.lucascosta.awslocalmanager.features.running.components.GroupHeader
 import dev.lucascosta.awslocalmanager.features.running.components.HistoryDialog
+import dev.lucascosta.awslocalmanager.features.running.components.KafkaKeyHeadersDialog
+import dev.lucascosta.awslocalmanager.features.running.components.KafkaSchemaConfigDialog
 import dev.lucascosta.awslocalmanager.features.running.components.PayloadsDialog
 import dev.lucascosta.awslocalmanager.features.running.components.PublishPanel
 import dev.lucascosta.awslocalmanager.features.running.components.RegisterSchemaDialog
@@ -311,6 +313,20 @@ fun RunningScreen(
             payloads = state.filteredPayloads,
             onApply = viewModel::applyPayload,
             onClose = viewModel::closePayloadsDialog,
+        )
+    }
+
+    if (state.kafkaPublish.isSchemaDialogOpen) {
+        KafkaSchemaConfigDialog(
+            state = state.kafkaPublish,
+            onAction = viewModel::onKafkaAction,
+        )
+    }
+
+    if (state.kafkaPublish.isKeyHeadersDialogOpen) {
+        KafkaKeyHeadersDialog(
+            state = state.kafkaPublish,
+            onAction = viewModel::onKafkaAction,
         )
     }
 

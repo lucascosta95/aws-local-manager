@@ -55,9 +55,12 @@ data class KafkaPublishState(
     val selectedProtoMessageType: String? = null,
     val messageKey: String = EMPTY_STRING,
     val headers: List<KafkaHeaderEntry> = emptyList(),
-    val isKeyHeadersExpanded: Boolean = false,
+    val isSchemaDialogOpen: Boolean = false,
+    val isKeyHeadersDialogOpen: Boolean = false,
     val registration: KafkaSchemaRegistrationState = KafkaSchemaRegistrationState(),
 ) {
+    val metadataCount: Int
+        get() = headers.count { it.key.isNotBlank() } + if (messageKey.isNotBlank()) 1 else 0
     val activeSchemaFormat: GlueSchemaDataFormat?
         get() =
             when (mode) {

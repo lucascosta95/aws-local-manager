@@ -33,12 +33,18 @@ sealed interface KafkaSchemaAction : KafkaPublishAction {
     data class SelectGlueSchema(val schema: GlueSchemaInfo) : KafkaSchemaAction
 
     data class SelectProtoMessageType(val messageType: String) : KafkaSchemaAction
+
+    data object OpenSchemaDialog : KafkaSchemaAction
+
+    data object CloseSchemaDialog : KafkaSchemaAction
 }
 
 sealed interface KafkaMetadataAction : KafkaPublishAction {
     data class UpdateKey(val key: String) : KafkaMetadataAction
 
-    data object ToggleKeyHeaders : KafkaMetadataAction
+    data object OpenKeyHeadersDialog : KafkaMetadataAction
+
+    data object CloseKeyHeadersDialog : KafkaMetadataAction
 
     data object AddHeader : KafkaMetadataAction
 
@@ -90,13 +96,16 @@ class KafkaPublishController(
             is KafkaSchemaAction.SelectGlueRegistry -> selectGlueRegistry(action.registry)
             is KafkaSchemaAction.SelectGlueSchema -> selectGlueSchema(action.schema)
             is KafkaSchemaAction.SelectProtoMessageType -> updateKafka { it.copy(selectedProtoMessageType = action.messageType) }
+            KafkaSchemaAction.OpenSchemaDialog -> updateKafka { it.copy(isSchemaDialogOpen = true) }
+            KafkaSchemaAction.CloseSchemaDialog -> updateKafka { it.copy(isSchemaDialogOpen = false) }
         }
     }
 
     private fun handleMetadataAction(action: KafkaMetadataAction) {
         when (action) {
             is KafkaMetadataAction.UpdateKey -> updateKafka { it.copy(messageKey = action.key) }
-            KafkaMetadataAction.ToggleKeyHeaders -> updateKafka { it.copy(isKeyHeadersExpanded = !it.isKeyHeadersExpanded) }
+            KafkaMetadataAction.OpenKeyHeadersDialog -> updateKafka { it.copy(isKeyHeadersDialogOpen = true) }
+            KafkaMetadataAction.CloseKeyHeadersDialog -> updateKafka { it.copy(isKeyHeadersDialogOpen = false) }
             KafkaMetadataAction.AddHeader -> updateKafka { it.copy(headers = it.headers + KafkaHeaderEntry()) }
             is KafkaMetadataAction.UpdateHeader ->
                 updateKafka { kafka ->
@@ -326,12 +335,16 @@ class KafkaPublishController(
             if (kafka.mode == KafkaSerializationMode.GLUE) KafkaSerializationMode.GLUE else KafkaSerializationMode.CONFLUENT
         val defaultName =
             if (targetRegistry == KafkaSerializationMode.CONFLUENT && topic.isNotBlank()) "$topic-value" else topic
-        updateRegistration {
-            KafkaSchemaRegistrationState(
-                isOpen = true,
-                targetRegistry = targetRegistry,
-                subjectOrSchemaName = defaultName,
-                glueRegistryName = kafka.selectedGlueRegistry ?: kafka.glueRegistries.firstOrNull().orEmpty(),
+        updateKafka {
+            it.copy(
+                isSchemaDialogOpen = false,
+                registration =
+                    KafkaSchemaRegistrationState(
+                        isOpen = true,
+                        targetRegistry = targetRegistry,
+                        subjectOrSchemaName = defaultName,
+                        glueRegistryName = kafka.selectedGlueRegistry ?: kafka.glueRegistries.firstOrNull().orEmpty(),
+                    ),
             )
         }
     }
