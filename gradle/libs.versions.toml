@@ -8,6 +8,8 @@ koin = "4.0.0"
 datastore = "1.1.1"
 coroutines = "1.9.0"
 serialization = "1.7.3"
+glue-schema-registry = "1.1.24"
+protobuf-util = "3.25.5"
 ktlint-plugin = "12.1.0"
 detekt = "1.23.6"
 
@@ -26,6 +28,8 @@ datastore-preferences = { module = "androidx.datastore:datastore-preferences-cor
 kotlinx-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
+glue-schema-registry-serde = { module = "software.amazon.glue:schema-registry-serde", version.ref = "glue-schema-registry" }
+protobuf-java-util = { module = "com.google.protobuf:protobuf-java-util", version.ref = "protobuf-util" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

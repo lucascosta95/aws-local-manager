@@ -9,6 +9,7 @@ import dev.lucascosta.awslocalmanager.data.remote.AwsSsmClient
 import dev.lucascosta.awslocalmanager.data.remote.AwsStepFunctionsClient
 import dev.lucascosta.awslocalmanager.data.remote.EmulatorClient
 import dev.lucascosta.awslocalmanager.data.remote.KafkaBrokerClient
+import dev.lucascosta.awslocalmanager.data.repository.KafkaSchemaRegistryRepository
 import dev.lucascosta.awslocalmanager.data.repository.MessageRepository
 import dev.lucascosta.awslocalmanager.data.repository.PreferencesRepository
 import dev.lucascosta.awslocalmanager.data.repository.RunningResourceRepository
@@ -25,6 +26,7 @@ val dataModule =
         single { PreferencesRepository() }
         single { EmulatorClient() }
         single { KafkaBrokerClient() }
+        single { KafkaSchemaRegistryRepository(get()) }
 
         factory { (endpoint: String) -> AwsSnsClient(endpoint) }
         factory { (endpoint: String) -> AwsSqsClient(endpoint) }

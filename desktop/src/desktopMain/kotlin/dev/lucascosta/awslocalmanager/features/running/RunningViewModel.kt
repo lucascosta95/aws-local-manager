@@ -15,6 +15,7 @@ import dev.lucascosta.awslocalmanager.data.model.resources.MskTopicResource
 import dev.lucascosta.awslocalmanager.data.model.resources.S3Resource
 import dev.lucascosta.awslocalmanager.data.model.resources.SnsResource
 import dev.lucascosta.awslocalmanager.data.model.resources.SqsResource
+import dev.lucascosta.awslocalmanager.data.repository.KafkaSchemaRegistryRepository
 import dev.lucascosta.awslocalmanager.data.repository.MessageRepository
 import dev.lucascosta.awslocalmanager.data.repository.PreferencesRepository
 import dev.lucascosta.awslocalmanager.data.repository.RunningResourceRepository
@@ -42,22 +43,38 @@ import java.io.File
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 
+data class RunningPublishDependencies(
+    val savedPayloadRepository: SavedPayloadRepository,
+    val messageRepositoryFactory: (String) -> MessageRepository,
+    val kafkaSchemaRegistryRepository: KafkaSchemaRegistryRepository,
+)
+
 class RunningViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val terraformReader: TerraformReader,
     private val serviceHealthRepository: ServiceHealthRepository,
-    private val savedPayloadRepository: SavedPayloadRepository,
     private val runningResourceRepository: RunningResourceRepository,
-    private val messageRepositoryFactory: (String) -> MessageRepository,
     private val associateResources: AssociateResourcesUseCase,
+    publishDependencies: RunningPublishDependencies,
 ) : BaseViewModel() {
     companion object {
         private const val LOG_SOURCE = "Running"
         private val prettyJson = Json { prettyPrint = true }
     }
 
+    private val savedPayloadRepository = publishDependencies.savedPayloadRepository
+    private val messageRepositoryFactory = publishDependencies.messageRepositoryFactory
+
     private val _state = MutableStateFlow(RunningUiState())
     val state: StateFlow<RunningUiState> = _state.asStateFlow()
+
+    private val kafkaController =
+        KafkaPublishController(
+            scope = scope,
+            state = _state,
+            preferencesRepository = preferencesRepository,
+            schemaRepository = publishDependencies.kafkaSchemaRegistryRepository,
+        )
 
     private var autoRefreshJob: Job? = null
 
@@ -138,6 +155,11 @@ class RunningViewModel(
                 s3ObjectKey = EMPTY_STRING,
             )
         }
+        kafkaController.onTargetSelected(resource)
+    }
+
+    fun onKafkaAction(action: KafkaPublishAction) {
+        kafkaController.handle(action)
     }
 
     fun updatePublishJson(json: String) {
@@ -195,6 +217,12 @@ class RunningViewModel(
                 when (target.type) {
                     S3Resource ->
                         publishS3(target, currentState, repo) ?: run {
+                            _state.update { it.copy(isSending = false) }
+                            return@launch
+                        }
+
+                    MskTopicResource ->
+                        publishKafka(target, currentState, repo) ?: run {
                             _state.update { it.copy(isSending = false) }
                             return@launch
                         }
@@ -402,6 +430,24 @@ class RunningViewModel(
         val bytes = withContext(Dispatchers.IO) { file.readBytes() }
         val result = repo.uploadS3(target.name, key, bytes, guessContentType(file.name))
         return PublishPayload(result, "${file.name} → $S3_URI_PREFIX${target.name}/$key", "${target.name}/$key", S3Resource)
+    }
+
+    private suspend fun publishKafka(
+        target: RunningResource,
+        state: RunningUiState,
+        repo: MessageRepository,
+    ): PublishPayload? {
+        val encoding = state.kafkaPublish.toEncoding() ?: return null
+        val identifier = target.type.publishIdentifier(target)
+        val result =
+            repo.publishKafka(
+                qualifiedTopic = identifier,
+                encoding = encoding,
+                message = state.publishJson,
+                key = state.kafkaPublish.messageKey.takeIf { it.isNotBlank() },
+                headers = state.kafkaPublish.headersMap(),
+            )
+        return PublishPayload(result, state.publishJson, target.name, target.type)
     }
 
     private suspend fun publishMessage(

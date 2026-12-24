@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lucascosta.awslocalmanager.data.model.resources.DynamoDbResource
+import dev.lucascosta.awslocalmanager.data.model.resources.MskTopicResource
 import dev.lucascosta.awslocalmanager.data.model.resources.StepFunctionsResource
 import dev.lucascosta.awslocalmanager.features.running.RunningUiState
 import dev.lucascosta.awslocalmanager.features.running.RunningViewModel
@@ -88,10 +89,11 @@ internal fun PublishPanel(
 
             val definition = target.type
             val canSend =
-                if (definition.hasFilePublish) {
-                    state.s3FilePath != null
-                } else {
-                    state.publishJson.isNotBlank() && state.isJsonValid
+                when {
+                    definition.hasFilePublish -> state.s3FilePath != null
+                    definition == MskTopicResource ->
+                        state.publishJson.isNotBlank() && state.isJsonValid && state.kafkaPublish.isReadyToSend
+                    else -> state.publishJson.isNotBlank() && state.isJsonValid
                 }
 
             Column(
@@ -121,6 +123,12 @@ internal fun PublishPanel(
                         }
                     }
                 } else {
+                    if (target.type == MskTopicResource) {
+                        KafkaPublishCompactBar(
+                            state = state.kafkaPublish,
+                            onAction = viewModel::onKafkaAction,
+                        )
+                    }
                     val placeholder =
                         when (target.type) {
                             DynamoDbResource -> strings.publisherDynamoDbPlaceholder

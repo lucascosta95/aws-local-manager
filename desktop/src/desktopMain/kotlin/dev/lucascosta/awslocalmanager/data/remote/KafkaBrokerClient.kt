@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import java.util.Base64
 
 data class KafkaTopicInfo(
@@ -39,18 +40,60 @@ data class KafkaConsumerGroup(
 )
 
 class KafkaBrokerClient {
-    private companion object {
-        const val SERVICE_LABEL = "io.floci.service=msk"
-        const val RESOURCE_LABEL = "io.floci.resource-id"
-        const val TOPIC_ALREADY_EXISTS = "TOPIC_ALREADY_EXISTS"
+    internal companion object {
+        private const val SERVICE_LABEL = "io.floci.service=msk"
+        private const val RESOURCE_LABEL = "io.floci.resource-id"
+        private const val TOPIC_ALREADY_EXISTS = "TOPIC_ALREADY_EXISTS"
 
         // Kafka tooling reserves a leading underscore for internal topics, such as _schemas, which backs the schema registry.
-        const val INTERNAL_TOPIC_PREFIX = "_"
-        val producedPattern = Regex("""Produced to partition (\d+) at offset (\d+)""")
+        private const val INTERNAL_TOPIC_PREFIX = "_"
+        private val producedPattern = Regex("""Produced to partition (\d+) at offset (\d+)""")
 
         // Base64 keeps binary keys, values and headers on a single space-separated line.
-        const val RECORD_FORMAT = "%p %o %d %k{base64} %v{base64} %h{%k{base64}:%v{base64},}\\n"
-        const val RECORD_REQUIRED_FIELDS = 5
+        private const val RECORD_FORMAT = "%p %o %d %k{base64} %v{base64} %h{%k{base64}:%v{base64},}\\n"
+        private const val BINARY_PRODUCE_FORMAT = "%v{base64}\\n"
+        private const val RECORD_REQUIRED_FIELDS = 5
+        private const val DEFAULT_SCHEMA_TYPE = "AVRO"
+
+        internal fun buildProduceInput(request: KafkaProduceRequest): Pair<List<String>, String> {
+            val arguments =
+                buildList {
+                    addAll(listOf("topic", "produce", request.topic))
+                    if (!request.key.isNullOrBlank()) {
+                        addAll(listOf("-k", request.key))
+                    }
+                    request.headers.forEach { (headerKey, headerValue) ->
+                        if (headerKey.isNotBlank()) {
+                            addAll(listOf("-H", "$headerKey:$headerValue"))
+                        }
+                    }
+                    when (val payload = request.payload) {
+                        is KafkaProducePayload.PlainText -> Unit
+                        is KafkaProducePayload.ConfluentSchema -> {
+                            addAll(listOf("--schema-id", payload.schemaId.toString()))
+                            if (!payload.schemaType.isNullOrBlank()) {
+                                addAll(listOf("--schema-type", payload.schemaType))
+                            }
+                        }
+
+                        is KafkaProducePayload.RawBinary -> {
+                            addAll(listOf("--format", BINARY_PRODUCE_FORMAT))
+                        }
+                    }
+                }
+            val stdin =
+                when (val payload = request.payload) {
+                    is KafkaProducePayload.PlainText -> "${toSingleLine(payload.value)}\n"
+                    is KafkaProducePayload.ConfluentSchema -> "${toSingleLine(payload.jsonValue)}\n"
+                    is KafkaProducePayload.RawBinary -> "${Base64.getEncoder().encodeToString(payload.bytes)}\n"
+                }
+            return arguments to stdin
+        }
+
+        // rpk splits its input into one record per line, so a pretty-printed payload must be collapsed first.
+        internal fun toSingleLine(message: String): String =
+            runCatching { Json.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(message)) }
+                .getOrElse { message.lines().joinToString(" ") }
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -98,10 +141,36 @@ class KafkaBrokerClient {
         container: String,
         topic: String,
         value: String,
-    ): Result<String> =
-        runRpk(container, listOf("topic", "produce", topic), stdin = "$value\n").map { stdout ->
+    ): Result<String> = produce(container, KafkaProduceRequest(topic = topic, payload = KafkaProducePayload.PlainText(value)))
+
+    suspend fun produce(
+        container: String,
+        request: KafkaProduceRequest,
+    ): Result<String> {
+        val (arguments, stdin) = buildProduceInput(request)
+        return runRpk(container, arguments, stdin = stdin).map { stdout ->
             val match = producedPattern.find(stdout) ?: error(stdout.ifBlank { "rpk topic produce returned no confirmation" })
             "${match.groupValues[1]}@${match.groupValues[2]}"
+        }
+    }
+
+    suspend fun registerSchema(
+        container: String,
+        subject: String,
+        schemaType: String,
+        schemaDefinition: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val result =
+                    ProcessRunner.run(
+                        command = KafkaBrokerCommands.registerSchema(container, subject, schemaType),
+                        config = ProcessConfig(stdin = schemaDefinition),
+                    ).getOrThrow()
+                if (result.exitCode != 0) {
+                    error(result.stderr.ifBlank { result.stdout }.ifBlank { "rpk registry schema create failed (exit ${result.exitCode})" })
+                }
+            }
         }
 
     suspend fun consumeLatest(
@@ -185,7 +254,8 @@ class KafkaBrokerClient {
                 .map { latest ->
                     val arguments = listOf("registry", "schema", "get", latest.subject, "--schema-version", "latest", "--print-schema")
                     val schema = runRpk(container, arguments).getOrThrow()
-                    KafkaSchemaSubject(latest.subject, latest.version, latest.id, latest.type, schema)
+                    val normalizedType = latest.type.ifBlank { DEFAULT_SCHEMA_TYPE }.uppercase()
+                    KafkaSchemaSubject(latest.subject, latest.version, latest.id, normalizedType, schema)
                 }
         }
 

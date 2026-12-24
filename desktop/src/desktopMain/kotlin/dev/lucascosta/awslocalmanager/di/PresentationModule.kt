@@ -6,6 +6,7 @@ import dev.lucascosta.awslocalmanager.features.inspector.InspectorViewModel
 import dev.lucascosta.awslocalmanager.features.logs.LogsViewModel
 import dev.lucascosta.awslocalmanager.features.project.ProjectSelectorViewModel
 import dev.lucascosta.awslocalmanager.features.quick.QuickViewModel
+import dev.lucascosta.awslocalmanager.features.running.RunningPublishDependencies
 import dev.lucascosta.awslocalmanager.features.running.RunningViewModel
 import dev.lucascosta.awslocalmanager.features.settings.SettingsViewModel
 import dev.lucascosta.awslocalmanager.features.setup.SetupViewModel
@@ -26,10 +27,14 @@ val presentationModule =
                 preferencesRepository = get(),
                 terraformReader = get(),
                 serviceHealthRepository = get(),
-                savedPayloadRepository = get(),
                 runningResourceRepository = get(),
-                messageRepositoryFactory = get(),
                 associateResources = get(),
+                publishDependencies =
+                    RunningPublishDependencies(
+                        savedPayloadRepository = get(),
+                        messageRepositoryFactory = get(),
+                        kafkaSchemaRegistryRepository = get(),
+                    ),
             )
         }
         single { QuickViewModel(get(), get(), get(), get()) }
